@@ -138,15 +138,7 @@ ln -s /path/to/tinkerglass tools/tinkerglass && npx tsx tools/control-vectors.ts
 - iPhone/iPad는 지원하지 않습니다(iOS에서 범용 USB 장치 접근 불가).
 - 화면 문구는 한국어와 영어를 지원합니다(정보 탭에서 선택). 언어를 바꾸기 전에 이미 기록된 '연결·전송 기록' 줄은 원래 언어로 남습니다.
 
-## GitHub에 올리기
 
-```sh
-cd tinkerglass-cast-android
-git init -b main && git add . && git commit -m "TG Cast for Android 0.1.0"
-gh repo create <계정>/tinkerglass-cast-android --public --source=. --push
-# gh가 없으면: GitHub에서 빈 저장소를 만든 뒤
-git remote add origin https://github.com/<계정>/tinkerglass-cast-android.git && git push -u origin main
-```
 
 `local.properties`와 `build/`는 `.gitignore`로 제외됩니다. AGPL에 따라 공개 저장소로 소스를 제공하세요.
 
