@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <!-- goggles outline with a cast arc -->
+    <path android:fillColor="#FFFFFFFF"
+        android:pathData="M30,44h48a8,8 0,0 1,8 8v10a8,8 0,0 1,-8 8h-12l-6,-7h-12l-6,7h-12a8,8 0,0 1,-8 -8v-10a8,8 0,0 1,8 -8z" />
+    <path android:fillColor="#FF0A7266"
+        android:pathData="M38,52h10v8h-10z M60,52h10v8h-10z" />
+    <path android:strokeColor="#FFFFFFFF" android:strokeWidth="3" android:fillColor="#00000000"
+        android:pathData="M44,36a14,14 0,0 1,20 0 M48,31a22,22 0,0 0,-10 0" />
+</vector>
