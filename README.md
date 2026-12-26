@@ -12,15 +12,16 @@ tinkerglass의 **PC Display** 모드(고글 쪽 하드웨어 디코더)와 **제
 
 ```
 Android 화면 ─MediaProjection─► 가상 디스플레이 1920×1080 ─► MediaCodec 하드웨어 H.264/H.265
-   ─► eyepiece 브리지 프로토콜 v4 ─► USB OTG (tinkerglass video 인터페이스 ff/54/03)
-   ─► pcdisplay_bridge (고글) ─► VC8000D 하드웨어 디코딩 ─► 고글 화면
-고글 머리 방향(Pose) ◄──────────────── 같은 연결로 회신
+   ─► eyepiece 브리지 프로토콜 v4 ─► 링크 스트림(채널 1-255) ─► USB OTG (tinkerglass 링크 인터페이스 ff/54/01)
+   ─► core.link ─► pcdisplay_bridge (run/pcdisplay/stream.sock) ─► VC8000D 하드웨어 디코딩 ─► 고글 화면
+고글 머리 방향(Pose) ◄──────────────── 같은 스트림으로 회신
 ```
 
-1. 앱이 USB로 고글을 찾고(VID 2CA3, PID 0020) tinkerglass **control 0** 인터페이스로 제어 링크에 연결합니다.
-2. 전송을 시작하면 제어 링크의 `Launch`로 고글의 PC Display 브리지를 세션 모드(`-1`)로 실행합니다
-   (웹앱의 PC Display 패널과 같은 방식, ADB 불필요).
-3. video 인터페이스로 Info → Configure → 영상 순서로 전송하고, 중지하면 `Quit`을 보내 고글 UI를 되돌립니다.
+1. 앱이 USB로 고글을 찾고(VID 2CA3, PID 0020) 비어 있는 가장 낮은 번호의 tinkerglass **링크 인터페이스**를 점유해
+   제어 프로토콜 **V2**로 연결합니다(Hello/Welcome).
+2. 전송을 시작하면 `Launch`로 고글의 PC Display 브리지를 세션 모드(`-1`)로 실행하고, 그 pid로 `StreamOpen("pcdisplay")`을 보내
+   같은 연결 안에 스트림 채널을 엽니다(웹앱의 PC Display 패널과 같은 방식, ADB 불필요).
+3. 스트림으로 Info → Configure → 영상 순서로 보내고, 중지하면 `Quit`을 보내 고글 UI를 되돌립니다.
 
 ## 요구 사항
 
@@ -28,7 +29,7 @@ Android 화면 ─MediaProjection─► 가상 디스플레이 1920×1080 ─►
 |---|---|
 | Android | 8.0(API 26) 이상, **USB 호스트(OTG) 지원** 기기 |
 | 연결 | USB-C ↔ USB-C 데이터 케이블(OTG). 충전 전용 케이블은 안 됩니다 |
-| 고글 | DJI Goggles 3, tinkerglass 설치 + PC Display 모드 설치, 전원 켠 뒤 모드 실행 중(tinkerglass USB 모드) |
+| 고글 | DJI Goggles 3, **tinkerglass 0.5.0 이후 버전(제어 프로토콜 V2, USB 링크 인터페이스 구성)** + PC Display 모드 0.6.0 이상, 전원 켠 뒤 모드 실행 중(tinkerglass USB 모드). tinkerglass 0.5.0 이하는 TG Cast 0.2.0을 쓰거나 고글을 업데이트하세요 |
 | 인코더 | 1920×1080 H.264 하드웨어 인코더(대부분의 기기). H.265는 기기가 지원할 때만 |
 
 tinkerglass 설치·업데이트는 이 앱에서 할 수 없습니다. PC의 Chrome/Edge에서 [tinkerglass 웹앱](https://tinkerglass.org/app/)으로 설치하세요.
@@ -42,7 +43,7 @@ tinkerglass 설치·업데이트는 이 앱에서 할 수 없습니다. PC의 Ch
 | 헤드 트래킹 | ✅ 수신·표시·정면 재설정 | Android에는 opentrack 출력 없음 |
 | 상태(Overview) | ✅ | 버전, 세션, 상태 점검, tgd 상세 JSON |
 | 설치된 앱 실행 | ✅ | 고글 메뉴 탭과 같은 Launch |
-| 모드별 설정 | ✅ 스키마 기반 편집기 | 모든 모드의 bool/int/enum/string 설정, 저장 후 필요 시 UI 재시작, 다른 곳에서 바뀌면 자동 갱신 |
+| 모드별 설정 | ✅ mod.json(매니페스트) 기반 편집기 | 모든 모드의 bool/int/enum/string 설정, 도움말, 비밀번호 필드, 조건부 필드(when), 저장 후 필요 시 UI 재시작, 다른 곳에서 바뀌면 자동 갱신 |
 | 로그 | ✅ | tinkerglass, PC Display, Screen Cast, Network 로그 보기·공유 |
 | UI 재시작·재부팅·전원 끄기, 저장 공간 | ✅ | 확인 대화상자 후 실행 |
 | 설치 / Try / 업데이트 / 제거·원상복구 | ❌ | ADB-over-DUML 설치 엔진(tgd 계획·서명 검증) 이식 필요 |
@@ -71,13 +72,18 @@ release APK는 바로 설치할 수 있도록 **디버그 키로 서명**됩니�
 | 테스트 | 내용 |
 |---|---|
 | `ControlProtocolTest` | 손으로 작성한 제어 프로토콜 인코딩이 tinkerglass 자체 ts-proto 코드의 결과와 **바이트 단위로 일치**하는지, 응답·이벤트 디코딩 (벡터: `tools/control-vectors.ts`로 생성) |
+| `LinkInteropTest` | 고글의 실제 core.link(링크 서버, `--socket`)와 PC Display 브리지를 PC용으로 빌드해 연결: Hello/Welcome V2, 상태·설정·매니페스트·파일 읽기, `StreamOpen`(pid)으로 스트림을 열고 영상 60프레임 전송, 프레임 보고 수신, Quit 후 브리지 종료와 StreamClosed 확인. `LINK_BIN`·`HOST_BRIDGE`가 없으면 건너뜀 |
+| `ManifestSettingsTest` | 매니페스트의 설정(기본값 저장 형식, 범위, 도움말, 비밀번호, when 조건) 해석 |
 | `BridgeSessionTest` | 고글의 실제 `pcdisplay_bridge` C 코드를 PC용으로 빌드(널 디코더)해 TCP로 연결, 핸드셰이크·영상 전송·통계·Quit 후 종료까지 확인. `HOST_BRIDGE` 환경 변수가 없으면 건너뜀 |
 | `ScreenSizesTest` | Robolectric으로 화면을 휴대폰·태블릿, 세로·가로 크기에서 그려 주요 버튼 존재 확인, `app/build/screens/*.png` 저장 |
 
 ```sh
 # 고글 브리지 상호운용 테스트 (Linux, gcc, tinkerglass 체크아웃 필요)
 bash tinkerglass/mods/pcdisplay/bridge/tests/run.sh /tmp/hb
-HOST_BRIDGE=/tmp/hb/pcdisplay_bridge_host ./gradlew :app:testDebugUnitTest
+# core.link 호스트 빌드 (tinkerglass에서 pnpm install 후)
+npx tsx -e 'import {buildHostLink} from "./device/runtime/tgd/test/hostbuild.ts"; buildHostLink(process.cwd(), "/tmp/hb/tinkerglass_link")'
+sudo apt install socat
+LINK_BIN=/tmp/hb/tinkerglass_link HOST_BRIDGE=/tmp/hb/pcdisplay_bridge_host ./gradlew :app:testDebugUnitTest
 # 제어 프로토콜 벡터 다시 만들기 (Node 24, tinkerglass에서 pnpm install 후)
 ln -s /path/to/tinkerglass tools/tinkerglass && npx tsx tools/control-vectors.ts > app/src/test/resources/control-vectors.json
 ```
@@ -94,6 +100,10 @@ ln -s /path/to/tinkerglass tools/tinkerglass && npx tsx tools/control-vectors.ts
 
 ## 변경 내역
 
+- **0.3.0**: tinkerglass 업데이트(0.5.0 이후)에 맞춰 다시 만듦. 고글의 USB 구성이 바뀌어(별도 video 인터페이스가 없어지고 동일한 링크
+  인터페이스 2개) 이전 앱이 "tinkerglass USB 모드가 아님"으로 멈추던 문제 해결. 제어 프로토콜 V2(채널이 있는 프레임, 새 상태·저장 공간 형식,
+  설정은 모드 매니페스트에서), 영상은 링크 스트림(Launch의 pid로 StreamOpen)으로 전송. 설정 화면에 도움말·비밀번호·조건부 필드 표시,
+  시스템 화면에 배터리·설치된 모드 등 표시, 세션 재시작 뒤 자동 재연결을 30초까지 반복. 구버전 tinkerglass에는 업데이트 안내.
 - **0.2.0**: 한국어/영어 언어 설정 추가. **정보** 탭 맨 위 "언어 / Language"에서 시스템 기본·한국어·English를 고르면 앱을 다시 시작하지
   않아도 모든 화면·알림·오류 메시지·연결 기록이 바로 바뀝니다. 시스템 기본은 휴대폰 언어가 한국어면 한국어, 그 밖에는 영어. 선택은 저장됩니다.
 - **0.1.5**: 전송 시작 직후나 다른 창으로 넘어갈 때 "USB 쓰기 실패 (video)"로 바로 끊기던 문제 수정. 영상을 최대 1 MB 한 번의 USB 전송으로
@@ -122,6 +132,8 @@ ln -s /path/to/tinkerglass tools/tinkerglass && npx tsx tools/control-vectors.ts
 | "USB 권한이 거부됨" | **다시 연결**을 누르고 허용. 기본 앱으로 지정하면 다음부터 묻지 않음 |
 | "인터페이스를 점유할 수 없습니다" | 같은 고글을 쓰는 다른 앱을 닫거나 케이블을 다시 꽂기 |
 | "브리지 프로토콜 X, 이 앱은 4" | 고글의 tinkerglass/PC Display를 최신으로 업데이트 |
+| "제어 프로토콜 v1을 씁니다" | 고글의 tinkerglass가 0.5.0 이하입니다. 웹앱으로 최신 tinkerglass로 업데이트하세요 |
+| "링크 인터페이스가 모두 사용 중" | PC의 웹앱·eyepiece-pc 등 고글에 연결된 다른 프로그램을 닫거나 USB를 다시 꽂기 |
 | "브리지가 이미 다른 화면을 표시 중" | 고글 메뉴에서 시작한 PC Display를 Back으로 닫고 다시 시도 |
 | 화면이 끊기거나 버린 프레임이 많음 | 비트레이트를 낮추거나 30 fps 선택, 다른 케이블 사용 |
 | 케이블이 빠짐 | 자동 재연결이 켜져 있으면 2분 안에 다시 꽂을 때 이어서 전송(화면 캡처 재동의 불필요) |

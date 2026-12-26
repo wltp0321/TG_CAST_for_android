@@ -49,6 +49,19 @@ import org.tgcast.android.cast.CastPhase
 import org.tgcast.android.cast.CastSettings
 import org.tgcast.android.cast.ScreenEncoder
 
+/** One line: session, health, apps, battery. */
+fun statusLine(s: org.tgcast.android.link.Status): String {
+    val t = s.tgd
+    val session = when {
+        !t.sessionRunning -> tr("세션 없음", "no session")
+        t.sessionMode == org.tgcast.android.link.SessionMode.BOOT -> tr("부팅 시 시작", "started at boot")
+        else -> tr("수동 시작", "started by hand")
+    }
+    val health = if (t.healthy) tr("정상", "healthy") else tr("상태 점검 실패", "health check failed")
+    val battery = t.batterySoc?.let { " · " + tr("배터리", "battery") + " $it%" + (if (t.charging) "⚡" else "") } ?: ""
+    return "$session · $health · " + tr("앱 ${s.apps.size}개", "${s.apps.size} apps") + battery
+}
+
 @Composable
 fun Dot(color: Color) = Box(Modifier.size(12.dp).clip(CircleShape).background(color))
 
@@ -75,7 +88,7 @@ fun ConnectionCard() {
         Conn.NotTinkerglass -> Triple(Color(0xFFD93025), tr("tinkerglass USB 모드가 아님", "Not in the tinkerglass USB mode"),
             tr("고글이 기본(DJI) USB 모드입니다. tinkerglass가 설치되어 있는지, 전원을 켠 뒤 모드가 시작되었는지 확인하세요. 설치는 tinkerglass 웹앱(PC의 Chrome/Edge)으로 합니다.", "The goggles are in the stock (DJI) USB mode. Check that tinkerglass is installed and that its mods started after power-on. Install it with the tinkerglass web app (Chrome/Edge on a PC)."))
         is Conn.Connected -> Triple(Color(0xFF1E8E3E), tr("연결됨 · tinkerglass ${c.welcome.version}", "Connected · tinkerglass ${c.welcome.version}"),
-            c.status?.let { s -> (if (Lang.korean) "세션 ${s.session} · ${if (s.healthy) "정상" else "상태 점검 실패"} · 앱 ${s.apps.size}개" else "Session ${s.session} · ${if (s.healthy) "healthy" else "health check failed"} · ${s.apps.size} apps") } ?: "")
+            c.status?.let { s -> statusLine(s) } ?: "")
         is Conn.Failed -> Triple(Color(0xFFD93025), tr("연결 실패", "Connection failed"), c.message)
     }
     SectionCard(tr("고글 연결", "Goggles connection")) {

@@ -28,6 +28,8 @@ import org.tgcast.android.cast.CastState
 import org.tgcast.android.link.AppEntry
 import org.tgcast.android.link.Status
 import org.tgcast.android.link.Welcome
+import org.tgcast.android.link.TgdInfo
+import org.tgcast.android.link.InstalledMod
 import org.tgcast.android.ui.TgApp
 import org.tgcast.android.ui.TgTheme
 import java.io.File
@@ -47,9 +49,11 @@ class ScreenSizesTest {
     }
 
     private fun streaming() {
-        Goggles.showState(Conn.Connected(Welcome(1, "0.5.0", 0, listOf(1, 2, 3, 4, 5, 6, 7)),
-            Status("0.5.0", "boot", true, listOf(AppEntry("pcdisplay.0", "PC Display", 4242, true),
-                AppEntry("screencast.0", "Screen Cast", 0, false)), "{\"version\":\"0.5.0\",\"healthy\":true}")))
+        Goggles.showState(Conn.Connected(Welcome(2, "0.6.0"),
+            Status("0.6.0", listOf(AppEntry("pcdisplay.app", "PC Display", 4242, true), AppEntry("screencast.app", "Screen Cast", 0, false)),
+                TgdInfo(installed = true, version = "0.6.0", bootStart = true, usbActive = true, batterySoc = 87, charging = true,
+                    sessionRunning = true, sessionMode = 1, healthy = true,
+                    mods = listOf(InstalledMod("pcdisplay", "0.6.0", false), InstalledMod("sounds", "1.2.0", false))), 0)))
         Cast.update { CastState(CastPhase.STREAMING, tr("고글에 화면을 전송 중", "Casting the screen to the goggles"), "H.264 · c2.exynos.h264.encoder · 1920x1080@60 · 12 Mbps",
             SessionStats(59.8, 11.7, 38.0, 4.2, 0, 3, 1200), Pose(12.5f, -3.0f, 0.4f, 0, true, 1)) }
     }

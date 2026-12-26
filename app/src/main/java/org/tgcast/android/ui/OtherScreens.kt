@@ -91,7 +91,7 @@ fun SystemScreen() {
     val conn by Goggles.conn.collectAsState()
     val c = conn as? Conn.Connected ?: return NeedsConnection()
     val scope = rememberCoroutineScope()
-    var df by remember { mutableStateOf("") }
+    var df by remember { mutableStateOf("") }   // the mounts as text, or the error
     var msg by remember { mutableStateOf("") }
     var confirm by remember { mutableStateOf<Int?>(null) }
     var showTgd by remember { mutableStateOf(false) }
@@ -101,21 +101,20 @@ fun SystemScreen() {
         SectionCard(tr("상태", "Status")) {
             val s = c.status
             Text(buildString {
-                append(tr("tinkerglass ${c.welcome.version} (제어 프로토콜 v${c.welcome.protocol}, 인터페이스 ${c.welcome.iface})\n", "tinkerglass ${c.welcome.version} (control protocol v${c.welcome.protocol}, interface ${c.welcome.iface})\n"))
-                if (s != null) append(if (Lang.korean) "세션: ${if (s.session == "boot") "부팅 시 자동 시작" else "수동 시작"} · 상태 점검: ${if (s.healthy) "통과" else "실패"}"
-                    else "Session: ${if (s.session == "boot") "started at boot" else "started by hand"} · health check: ${if (s.healthy) "passed" else "failed"}")
+                append(tr("tinkerglass ${c.welcome.version} (제어 프로토콜 v${c.welcome.protocol})\n", "tinkerglass ${c.welcome.version} (control protocol v${c.welcome.protocol})\n"))
+                if (s != null) append(statusLine(s))
             })
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = { Goggles.refreshStatus() }) { Text(tr("새로고침", "Refresh")) }
                 OutlinedButton(onClick = { showTgd = !showTgd }) { Text(if (showTgd) tr("상세 숨기기", "Hide details") else tr("상세(tgd) 보기", "Show details (tgd)")) }
             }
             if (showTgd) SelectionContainer {
-                Text(prettyJson(s?.tgd.orEmpty()), fontFamily = FontFamily.Monospace, fontSize = 11.sp,
+                Text(s?.let { tgdDetails(it) }.orEmpty(), fontFamily = FontFamily.Monospace, fontSize = 11.sp,
                     modifier = Modifier.horizontalScroll(rememberScrollState()))
             }
         }
         SectionCard(tr("저장 공간", "Storage")) {
-            OutlinedButton(onClick = { scope.launch { Goggles.call { it.diskUsage() }.onSuccess { df = it }.onFailure { df = tr("실패: ${it.message}", "Failed: ${it.message}") } } }) { Text(tr("확인", "Confirm")) }
+            OutlinedButton(onClick = { scope.launch { Goggles.call { it.diskUsage() }.onSuccess { df = mountsText(it) }.onFailure { df = tr("실패: ${it.message}", "Failed: ${it.message}") } } }) { Text(tr("확인", "Confirm")) }
             if (df.isNotEmpty()) Text(df, fontFamily = FontFamily.Monospace, fontSize = 11.sp, modifier = Modifier.horizontalScroll(rememberScrollState()))
         }
         SectionCard(tr("고글 제어", "Goggles control")) {
@@ -141,7 +140,30 @@ fun SystemScreen() {
     }
 }
 
-/** Indent one-line JSON for reading (no parser: tgd's status is plain JSON). */
+/** `tgd status` as the goggles report it, one fact per line. */
+fun tgdDetails(s: org.tgcast.android.link.Status): String {
+    val t = s.tgd
+    fun yn(b: Boolean) = if (b) tr("예", "yes") else tr("아니요", "no")
+    return buildString {
+        appendLine(tr("설치된 버전", "installed version") + ": " + t.version.ifEmpty { "-" } + if (t.installed) "" else tr(" (설치 안 됨)", " (not installed)"))
+        appendLine(tr("부팅 시 자동 시작", "start at boot") + ": " + yn(t.bootStart) + if (t.disabled) tr(" (비상 정지 켜짐)", " (kill switch on)") else "")
+        appendLine(tr("tinkerglass USB 모드", "tinkerglass USB mode") + ": " + yn(t.usbActive))
+        t.batterySoc?.let { appendLine(tr("배터리", "battery") + ": $it%" + (if (t.charging) tr(", 충전 중", ", charging") else "") +
+            (t.batteryTempC?.let { c -> ", %.1f°C".format(c) } ?: "")) }
+        if (t.lastCrash.isNotEmpty()) appendLine(tr("마지막 오류", "last crash") + ": " + t.lastCrash)
+        appendLine(tr("모드", "mods") + ":")
+        t.mods.forEach { m -> appendLine("  ${m.id} ${m.version}" + if (m.core) " (core)" else "") }
+    }.trimEnd()
+}
+
+/** The mounts as a small table. */
+fun mountsText(ms: List<org.tgcast.android.link.Mount>): String = buildString {
+    appendLine(tr("위치            전체      사용      남음", "path            total     used      free"))
+    fun mb(kb: Long) = if (kb >= 1024 * 1024) "%.1fG".format(kb / 1048576.0) else "${kb / 1024}M"
+    ms.forEach { m -> appendLine("%-14s %8s %8s %8s".format(m.path.take(14), mb(m.totalKb), mb(m.usedKb), mb(m.availKb))) }
+}.trimEnd()
+
+/** Indent one-line JSON for reading. */
 fun prettyJson(s: String): String {
     val out = StringBuilder(); var depth = 0; var inStr = false; var esc = false
     for (ch in s) {

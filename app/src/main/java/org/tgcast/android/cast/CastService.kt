@@ -36,7 +36,6 @@ import org.tgcast.android.bridge.Pose
 import org.tgcast.android.bridge.SessionStats
 import org.tgcast.android.link.RequestBody
 import org.tgcast.android.ui.MainActivity
-import org.tgcast.android.usb.TgUsb
 
 enum class CastPhase { IDLE, STARTING, STREAMING, RECONNECTING, ERROR }
 
@@ -205,11 +204,15 @@ class CastService : Service() {
             })
         }
         val link = Goggles.link ?: throw IllegalStateException(tr("고글 연결 없음", "no goggles connection"))
-        val dev = Goggles.device ?: throw IllegalStateException(tr("고글 연결 없음", "no goggles connection"))
         Cast.update { it.copy(phase = CastPhase.STARTING, message = tr("고글에서 PC Display 브리지를 시작하는 중", "Starting the PC Display bridge on the goggles")) }
-        // a session bridge (-1: exits with this stream) through the control link, as the web app's panel does
-        link.launch(RequestBody.Launch("pcdisplay", listOf("-1"), replace = true, readyTimeoutMs = 30_000))
-        val pipe = dev.open(TgUsb.PROTO_VIDEO, "video")
+        // A session bridge (-1: exits with this stream) through the control link, replacing a
+        // running one, as the web app's panel does. It answers once the bridge listens for its
+        // stream; the stream then reaches exactly that process (its pid).
+        val launched = link.launch(RequestBody.Launch("pcdisplay", listOf("-1"), replace = true, readyTimeoutMs = 15_000))
+        if (launched.pid == 0) throw IllegalStateException(tr("PC Display 브리지가 시작되지 않았습니다 (PC Display 모드가 설치되어 있나요?)",
+            "the PC Display bridge did not start (is the PC Display mod installed?)"))
+        val pipe = link.openStream("pcdisplay", launched.pid)
+        Goggles.log(tr("PC Display 브리지 pid ${launched.pid}, 스트림 채널 ${pipe.channel}", "PC Display bridge pid ${launched.pid}, stream channel ${pipe.channel}"))
         val enc = encoder ?: throw IllegalStateException(tr("인코더 없음", "no encoder"))
         val s = BridgeSession(pipe, enc.choice!!.codec, object : BridgeSession.Listener {
             override fun onPose(p: Pose) = Cast.update { it.copy(pose = p) }

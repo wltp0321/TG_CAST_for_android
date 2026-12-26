@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// The goggles over Android's USB host API. tinkerglass's USB mode (contract/device.json "usb")
-// adds three vendor interfaces, class ff subclass 54: control 0 (protocol 1), control 1 (2) and
-// video (3). They are found by class/subclass/protocol, never by number, as the web app does
-// (host/core/src/link.ts openInterface). Each has one bulk OUT and one bulk IN endpoint;
-// the goggles are high-speed only (512-byte packets).
+// The goggles over Android's USB host API. tinkerglass's USB mode (contract/device.json "usb",
+// layout links-v1, tinkerglass after 0.5.0) has two identical link interfaces, class ff subclass
+// 54 protocol 1; a host claims the lowest free one, and each is a connection of its own that
+// carries the control messages and the streams (the PC Display video among them). They are found
+// by class/subclass/protocol, never by number. Each has one bulk OUT and one bulk IN endpoint;
+// the goggles are high-speed only (512-byte packets). tinkerglass 0.5.0 and older had three
+// interfaces (control 0 and 1, and video with protocol 3); such goggles answer with control
+// protocol V1, and the app asks for a tinkerglass update.
 //
 // Reading: every IN endpoint always has one UsbRequest queued, and one thread per device reaps
 // them (UsbDeviceConnection.requestWait) and hands the bytes to the pipe they belong to. Version
@@ -42,21 +45,25 @@ object TgUsb {
     const val PID = 32              // 0x0020
     const val CLASS = 0xff
     const val SUBCLASS = 0x54
-    const val PROTO_CONTROL0 = 1
-    const val PROTO_CONTROL1 = 2
-    const val PROTO_VIDEO = 3
+    const val LINK_PROTOCOL = 1
+    /** tinkerglass 0.5.0 and older: the separate video interface. */
+    const val OLD_VIDEO_PROTOCOL = 3
 
     fun isGoggles(d: UsbDevice) = d.vendorId == VID && d.productId == PID
 
     fun find(m: UsbManager): UsbDevice? = m.deviceList.values.firstOrNull { isGoggles(it) }
 
-    fun findInterface(d: UsbDevice, protocol: Int): UsbInterface? =
-        (0 until d.interfaceCount).map { d.getInterface(it) }.firstOrNull {
+    /** The interfaces with this protocol, lowest number first. */
+    fun interfaces(d: UsbDevice, protocol: Int): List<UsbInterface> =
+        (0 until d.interfaceCount).map { d.getInterface(it) }.filter {
             it.interfaceClass == CLASS && it.interfaceSubclass == SUBCLASS && it.interfaceProtocol == protocol
-        }
+        }.sortedBy { it.id }
 
     /** True when the goggles enumerate in the tinkerglass USB mode (the mods are running). */
-    fun inTinkerglassMode(d: UsbDevice) = findInterface(d, PROTO_CONTROL0) != null && findInterface(d, PROTO_VIDEO) != null
+    fun inTinkerglassMode(d: UsbDevice) = interfaces(d, LINK_PROTOCOL).isNotEmpty()
+
+    /** The USB layout of tinkerglass 0.5.0 and older. */
+    fun oldLayout(d: UsbDevice) = interfaces(d, OLD_VIDEO_PROTOCOL).isNotEmpty()
 }
 
 /** One opened goggles device; interfaces are claimed one by one. */
@@ -66,29 +73,36 @@ class GogglesDevice(val device: UsbDevice, private val conn: UsbDeviceConnection
     private val pipes = HashSet<UsbInterfacePipe>()
     private var reaper: Thread? = null
 
+    /** Claims the lowest free link interface (another program may hold one). */
     @Synchronized
-    fun open(protocol: Int, what: String): UsbInterfacePipe {
+    fun openLink(): UsbInterfacePipe {
         if (detached) throw LinkException(tr("USB 연결이 닫혔습니다", "USB connection closed"))
-        val iface = TgUsb.findInterface(device, protocol)
-            ?: throw LinkException(tr("고글에 tinkerglass $what 인터페이스가 없습니다: tinkerglass USB 모드가 아닙니다 (고글 전원을 켠 뒤 모드가 시작되어야 합니다)", "the goggles have no tinkerglass $what interface: not in the tinkerglass USB mode (the mods must start after the goggles power on)"))
-        if (iface.id in claimed) throw LinkException(tr("$what 인터페이스를 이 앱이 이미 사용 중입니다", "this app already uses the $what interface"))
-        var epIn: UsbEndpoint? = null
-        var epOut: UsbEndpoint? = null
-        for (i in 0 until iface.endpointCount) {
-            val e = iface.getEndpoint(i)
-            if (e.type != UsbConstants.USB_ENDPOINT_XFER_BULK) continue
-            if (e.direction == UsbConstants.USB_DIR_IN) epIn = e else epOut = e
+        val links = TgUsb.interfaces(device, TgUsb.LINK_PROTOCOL)
+        if (links.isEmpty()) throw LinkException(tr("고글에 tinkerglass 링크 인터페이스가 없습니다: tinkerglass USB 모드가 아닙니다 (고글 전원을 켠 뒤 모드가 시작되어야 합니다)",
+            "the goggles have no tinkerglass link interface: not in the tinkerglass USB mode (the mods must start after the goggles power on)"))
+        for (iface in links) {
+            if (iface.id in claimed) continue
+            var epIn: UsbEndpoint? = null
+            var epOut: UsbEndpoint? = null
+            for (i in 0 until iface.endpointCount) {
+                val e = iface.getEndpoint(i)
+                if (e.type != UsbConstants.USB_ENDPOINT_XFER_BULK) continue
+                if (e.direction == UsbConstants.USB_DIR_IN) epIn = e else epOut = e
+            }
+            if (epIn == null || epOut == null) continue
+            if (!conn.claimInterface(iface, true)) continue
+            claimed.add(iface.id)
+            val what = "link ${iface.id}"
+            val pipe = UsbInterfacePipe(this, conn, iface, epIn, epOut, what) { p ->
+                synchronized(this) { claimed.remove(iface.id); pipes.remove(p) }
+            }
+            pipe.startReading()
+            pipes.add(pipe)
+            if (reaper == null) reaper = Thread({ reap() }, "usb-reaper").apply { isDaemon = true; start() }
+            return pipe
         }
-        if (epIn == null || epOut == null) throw LinkException(tr("tinkerglass $what 인터페이스에 bulk 엔드포인트 쌍이 없습니다", "the tinkerglass $what interface has no bulk endpoint pair"))
-        if (!conn.claimInterface(iface, true)) throw LinkException(tr("$what 인터페이스를 점유할 수 없습니다: 다른 앱이 사용 중이면 닫고, 아니면 고글 USB를 다시 꽂으세요", "cannot claim the $what interface: close any other app using the goggles, or plug the goggles in again"))
-        claimed.add(iface.id)
-        val pipe = UsbInterfacePipe(this, conn, iface, epIn, epOut, what) { p ->
-            synchronized(this) { claimed.remove(iface.id); pipes.remove(p) }
-        }
-        pipe.startReading()
-        pipes.add(pipe)
-        if (reaper == null) reaper = Thread({ reap() }, "usb-reaper").apply { isDaemon = true; start() }
-        return pipe
+        throw LinkException(tr("고글의 링크 인터페이스가 모두 사용 중입니다: 고글에 연결된 다른 앱(PC 등)을 닫거나 USB를 다시 꽂으세요",
+            "every link interface of the goggles is in use: close other programs connected to the goggles, or plug them in again"))
     }
 
     /** Collects every finished IN request of this device and gives it back to its pipe. */

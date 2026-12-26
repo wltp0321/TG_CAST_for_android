@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Installed apps (start them as a tap in the goggles' menu does) and every mod's settings, drawn
-// from the settings schema the goggles report (GetSchema), so each mod's settings are editable
-// without its web panel. Values are checked again on the goggles against the same schema.
+// from the mod's mod.json as installed (GetManifest: labels, ranges, help, secret, when), so each
+// mod's settings are editable without its web panel. The goggles check the values again.
 package org.tgcast.android.ui
 
 import org.tgcast.android.Lang
@@ -41,6 +41,7 @@ import kotlinx.coroutines.launch
 import org.tgcast.android.Conn
 import org.tgcast.android.Goggles
 import org.tgcast.android.link.ModConfig
+import org.tgcast.android.link.ManifestSettings
 import org.tgcast.android.link.ModSchema
 import org.tgcast.android.link.RequestBody
 import org.tgcast.android.link.SchemaField
@@ -123,7 +124,7 @@ fun ModSettings(mod: String, onBack: () -> Unit) {
     var busy by remember { mutableStateOf(false) }
 
     LaunchedEffect(mod, epoch) {
-        Goggles.call { l -> l.schema(mod) to l.getConfig(mod) }.onSuccess { (s, cfg) ->
+        Goggles.call { l -> ManifestSettings.parse(mod, l.manifest(mod)) to l.getConfig(mod) }.onSuccess { (s, cfg) ->
             schema = s
             stored.clear(); cfg.firstOrNull()?.values?.forEach { stored[it.key] = it.value }
         }.onFailure { msg = tr("불러오기 실패: ${it.message}", "Loading failed: ${it.message}") }
@@ -134,10 +135,12 @@ fun ModSettings(mod: String, onBack: () -> Unit) {
         Text(schema?.name?.ifEmpty { mod } ?: mod, style = MaterialTheme.typography.headlineSmall)
         val s = schema
         if (s == null) Text(msg.ifEmpty { tr("불러오는 중…", "Loading…") })
-        s?.fields?.forEach { f ->
+        // a field with "when" shows only while the settings it names hold one of its values
+        s?.visible { f -> edits[f.key] ?: stored[f.key] ?: f.defaultValue }?.forEach { f ->
             val value = edits[f.key] ?: stored[f.key] ?: f.defaultValue
             SectionCard(f.label.ifEmpty { f.key }) {
                 FieldEditor(f, value) { edits[f.key] = it }
+                if (f.help.isNotEmpty()) Text(f.help, style = MaterialTheme.typography.bodySmall)
                 Text(buildString {
                     append(if (Lang.korean) "기본값 ${f.defaultValue.ifEmpty { "(없음)" }}" else "Default ${f.defaultValue.ifEmpty { "(none)" }}")
                     if (!f.live) append(tr(" · 바꾸면 고글 UI 재시작 필요", " · changing it restarts the goggles' UI"))
@@ -194,7 +197,7 @@ fun FieldEditor(f: SchemaField, value: String, onChange: (String) -> Unit) {
             f.options.forEach { o -> FilterChip(selected = value == o, onClick = { onChange(o) }, label = { Text(o) }) }
         }
         else -> {
-            val secret = f.key.contains("psk") || f.key.contains("pass")
+            val secret = f.secret
             OutlinedTextField(value, onChange, Modifier.fillMaxWidth(), singleLine = true,
                 visualTransformation = if (secret) PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None)
         }

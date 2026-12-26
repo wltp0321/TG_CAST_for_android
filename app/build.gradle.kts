@@ -12,8 +12,8 @@ android {
         applicationId = "org.tgcast.android"
         minSdk = 26          // Android 8.0: USB host + MediaProjection + MediaCodec surface input
         targetSdk = 35
-        versionCode = 7
-        versionName = "0.2.0"
+        versionCode = 8
+        versionName = "0.3.0"
     }
 
     buildTypes {
@@ -59,6 +59,6 @@ dependencies {
 // (tinkerglass: mods/pcdisplay/bridge/build.sh); point HOST_BRIDGE at that binary to enable them.
 tasks.withType<Test>().configureEach {
     System.getenv("HOST_BRIDGE")?.let { environment("HOST_BRIDGE", it) }
-    System.getenv("CONTROL_VECTORS")?.let { environment("CONTROL_VECTORS", it) }
+    System.getenv("LINK_BIN")?.let { environment("LINK_BIN", it) }
     testLogging { events("passed", "skipped", "failed"); showStandardStreams = true }
 }

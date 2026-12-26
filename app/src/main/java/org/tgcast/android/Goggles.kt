@@ -112,7 +112,7 @@ object Goggles {
             try {
                 val c = usb.openDevice(d) ?: throw java.io.IOException(tr("USB 장치를 열 수 없습니다", "cannot open the USB device"))
                 val dev = GogglesDevice(d, c) { log(it) }
-                val pipe: UsbInterfacePipe = dev.open(TgUsb.PROTO_CONTROL0, "control 0")
+                val pipe: UsbInterfacePipe = dev.openLink()
                 val l = ControlLink(pipe) { ev -> onEvent(ev) }
                 val w = l.hello(Role.WEB_APP, CLIENT)
                 runCatching { l.subscribe(listOf(Topic.STATUS, Topic.CONFIG)) }
@@ -133,10 +133,20 @@ object Goggles {
                 log(tr("제어 링크 끊김: ${ev.reason}", "control link lost: ${ev.reason}"))
                 // the session ended or the cable went: try again shortly (the goggles may re-enumerate)
                 disconnect(Conn.Failed(tr("고글 연결이 끊겼습니다: ${ev.reason}", "The goggles disconnected: ${ev.reason}")))
-                scope.launch { delay(1500); connect() }
+                // a UI reload or a session restart takes a few seconds before the link answers again
+                scope.launch {
+                    repeat(15) {
+                        delay(2000)
+                        if (_conn.value is Conn.Connected || _conn.value is Conn.NoDevice) return@launch
+                        connect()
+                        connectJob?.join()
+                    }
+                }
             }
             LinkEvent.StatusChanged -> refreshStatus()
             is LinkEvent.ConfigChanged -> _configEpoch.value++
+            is LinkEvent.StreamClosed -> log(tr("고글이 스트림 ${ev.channel}을 닫음: ${ev.reason}", "the goggles closed stream ${ev.channel}: ${ev.reason}"))
+            is LinkEvent.Log -> {}
         }
     }
 
@@ -172,4 +182,4 @@ object Goggles {
     }
 }
 
-const val BuildConfig_VERSION = "0.2.0"
+const val BuildConfig_VERSION = "0.3.0"
